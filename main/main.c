@@ -20,11 +20,13 @@
 
 #include "bridge.h"
 #include "usb_xbox.h"
+#include "switch_pro_usb.h"
 #include "ble_central.h"
 #include "button_actions.h"
 #include "config_store.h"
 #include "controller_manager.h"
 #include "dongle_state.h"
+#include "display_status.h"
 #include "hid_extra.h"
 #include "hid_mouse.h"
 #include "mouse_mode.h"
@@ -97,6 +99,7 @@ void app_main(void)
 
     config_store_init();
     status_led_init();
+    display_status_init();
 
     // Create inter-task queues
     bridge_init();
@@ -122,7 +125,8 @@ void app_main(void)
     web_server_start(true);
 
     // Spawn tasks
-    xTaskCreatePinnedToCore(usb_xbox_task,   "usb_xbox",   4096, NULL, 4, NULL, 1);
+    xTaskCreatePinnedToCore(usb_xbox_task,   "usb_xbox",   4096, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(switch_pro_usb_task, "switch_pro", 4096, NULL, 4, NULL, 1);
     xTaskCreatePinnedToCore(ble_rumble_task, "ble_rumble", 4096, NULL, 3, NULL, 0);
 
     // Start NimBLE host task on Core 0 (priority 5, managed by nimble_port)

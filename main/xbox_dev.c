@@ -1,6 +1,5 @@
 /*
- * xbox_dev.c - Custom TinyUSB class driver for one Xbox 360 endpoint pair per
- * virtual gamepad.
+ * xbox_dev.c - Custom TinyUSB HID transport for two Switch Pro interfaces.
  */
 
 #include "xbox_dev.h"
@@ -9,6 +8,7 @@
 #include "dongle_config.h"
 #include "hid_extra.h"
 #include "hid_mouse.h"
+#include "switch_pro_usb.h"
 
 #include "esp_log.h"
 #include "tinyusb.h"
@@ -19,8 +19,7 @@
 
 static const char *TAG = "XBOX_DEV";
 
-#define XBOX_EP_SIZE 32
-#define XBOX_INTERFACE_BASE 0
+#define XBOX_EP_SIZE 64
 
 typedef struct {
     uint8_t index;
@@ -76,7 +75,7 @@ static void arm_out(uint8_t rhport, xbox_gamepad_instance_t *gp)
 {
     if (!gp || !gp->open) return;
     if (usbd_edpt_claim(rhport, gp->ep_out)) {
-        if (!usbd_edpt_xfer(rhport, gp->ep_out, gp->out_buf, XBOX_EP_SIZE)) {
+        if (!usbd_edpt_xfer(rhport, gp->ep_out, gp->out_buf, XBOX_EP_SIZE, false)) {
             usbd_edpt_release(rhport, gp->ep_out);
         }
     }
@@ -103,7 +102,7 @@ static void xbox_reset(uint8_t rhport)
 static uint16_t xbox_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc,
                           uint16_t max_len)
 {
-    if (itf_desc->bInterfaceClass != 0xFF || itf_desc->bInterfaceSubClass != 0x5D) {
+    if (itf_desc->bInterfaceClass != TUSB_CLASS_HID || itf_desc->bInterfaceSubClass != 0x00 || itf_desc->bInterfaceProtocol != 0x00) {
         return 0;
     }
 
@@ -111,7 +110,7 @@ static uint16_t xbox_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc,
     if (!gp) return 0;
 
     uint16_t const drv_len = (uint16_t)(sizeof(tusb_desc_interface_t) +
-                             itf_desc->bNumEndpoints * sizeof(tusb_desc_endpoint_t) + 16);
+                             itf_desc->bNumEndpoints * sizeof(tusb_desc_endpoint_t) + 9);
     TU_VERIFY(max_len >= drv_len, 0);
 
     s_rhport = rhport;
@@ -146,9 +145,19 @@ static uint16_t xbox_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc,
 static bool xbox_control_xfer_cb(uint8_t rhport, uint8_t stage,
                                  tusb_control_request_t const *request)
 {
-    (void)rhport;
-    (void)stage;
-    (void)request;
+    if (stage != CONTROL_STAGE_SETUP) return true;
+    if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD &&
+        request->bRequest == TUSB_REQ_GET_DESCRIPTOR &&
+        (request->wValue >> 8) == HID_DESC_TYPE_REPORT) {
+        uint8_t itf = (uint8_t)request->wIndex;
+        xbox_gamepad_instance_t *gp = gamepad_by_interface(itf);
+        if (!gp) return false;
+        uint16_t desc_len = 0;
+        const uint8_t *desc = switch_pro_usb_report_descriptor(gp->index, &desc_len);
+        if (!desc || !desc_len) return false;
+        uint16_t len = request->wLength < desc_len ? request->wLength : desc_len;
+        return tud_control_xfer(rhport, request, (void *)(uintptr_t)desc, len);
+    }
     return true;
 }
 
@@ -162,26 +171,14 @@ static bool xbox_xfer_cb(uint8_t rhport, uint8_t ep_addr,
     }
 
     if (ep_addr == gp->ep_out) {
-        if (xferred_bytes >= 5 && gp->out_buf[0] == 0x00 && gp->out_buf[1] == 0x08) {
-            usb_to_ble_msg_t msg = {
-                .gamepad_index = gp->index,
-                .data = {0x00, gp->out_buf[3], 0x00, gp->out_buf[4]},
-                .len = DONGLE_RUMBLE_REPORT_SIZE,
-            };
-            if (xQueueSendToBack(usb_to_ble_queue, &msg, 0) != pdTRUE) {
-                usb_to_ble_msg_t dummy;
-                xQueueReceive(usb_to_ble_queue, &dummy, 0);
-                xQueueSendToBack(usb_to_ble_queue, &msg, 0);
-            }
-            ESP_LOGI(TAG, "usb %u rumble out large=%u small=%u", gp->index, gp->out_buf[3], gp->out_buf[4]);
-        }
+        if (xferred_bytes > 0) switch_pro_usb_receive(gp->index, gp->out_buf, xferred_bytes);
         arm_out(rhport, gp);
     }
     return true;
 }
 
 static usbd_class_driver_t const s_xbox_driver = {
-    .name = "XBOX360",
+    .name = "SWITCH_PRO_HID",
     .init = xbox_init,
     .deinit = xbox_deinit,
     .reset = xbox_reset,
@@ -230,16 +227,16 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
 
 int xbox_send_report(uint8_t gamepad_index, const uint8_t *report, size_t len)
 {
-    if (gamepad_index >= DONGLE_MAX_CONTROLLERS || !report || len < DONGLE_XBOX_REPORT_SIZE) return -1;
+    if (gamepad_index >= DONGLE_MAX_CONTROLLERS || !report || len == 0 || len > XBOX_EP_SIZE) return -1;
     xbox_gamepad_instance_t *gp = &s_gamepads[gamepad_index];
     if (!tud_connected() || !tud_ready() || tud_suspended() || !s_rhport_ready || !gp->open) {
         return -1;
     }
     if (usbd_edpt_busy(s_rhport, gp->ep_in)) return 0;
 
-    memcpy(gp->in_buf, report, DONGLE_XBOX_REPORT_SIZE);
+    memcpy(gp->in_buf, report, len);
     if (usbd_edpt_claim(s_rhport, gp->ep_in)) {
-        bool ok = usbd_edpt_xfer(s_rhport, gp->ep_in, gp->in_buf, DONGLE_XBOX_REPORT_SIZE);
+        bool ok = usbd_edpt_xfer(s_rhport, gp->ep_in, gp->in_buf, len, false);
         if (!ok) usbd_edpt_release(s_rhport, gp->ep_in);
         return ok ? 1 : 0;
     }

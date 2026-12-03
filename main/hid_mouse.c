@@ -113,7 +113,7 @@ bool hid_mouse_send_report(uint8_t buttons, int8_t x, int8_t y, int8_t wheel)
     s_report_buf[3] = (uint8_t)(int8_t)wheel;
 
     if (!usbd_edpt_claim(s_rhport, s_ep_in)) return false;
-    bool ok = usbd_edpt_xfer(s_rhport, s_ep_in, s_report_buf, 4);
+    bool ok = usbd_edpt_xfer(s_rhport, s_ep_in, s_report_buf, 4, false);
     if (!ok) usbd_edpt_release(s_rhport, s_ep_in);
     return ok;
 }

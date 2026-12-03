@@ -1,5 +1,12 @@
 CONFIG_IDF_TARGET="esp32s3"
 
+# LVGL / T-Dongle-S3 ST7789 display (RGB565)
+# Match the official espp/t-dongle-s3 example: the panel expects byte-swapped
+# 16-bit LVGL pixels over SPI.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_COLOR_DEPTH=16
+CONFIG_LV_COLOR_16_SWAP=y
+
 # BLE — NimBLE only (no Bluedroid)
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y

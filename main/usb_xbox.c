@@ -12,6 +12,7 @@
 #include "hid_mouse.h"
 #include "web_server.h"
 #include "xbox_dev.h"
+#include "switch_pro_usb.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -106,6 +107,7 @@ static void tinyusb_event_handler(tinyusb_event_t *event, void *arg)
 
     switch (event->id) {
     case TINYUSB_EVENT_ATTACHED:
+        switch_pro_usb_on_attach();
         dongle_state_set_usb_configured(true);
         dongle_state_set_usb_suspended(false);
         request_usb_report_resync();
@@ -187,24 +189,24 @@ static void usb_state_monitor_task(void *arg)
 static const tusb_desc_device_t s_device_desc = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
-    .bcdUSB = 0x0210,
-    .bDeviceClass = 0xEF,
-    .bDeviceSubClass = 0x02,
-    .bDeviceProtocol = 0x01,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0x00,
+    .bDeviceSubClass = 0x00,
+    .bDeviceProtocol = 0x00,
     .bMaxPacketSize0 = 64,
-    .idVendor = 0x045E,
-    .idProduct = 0x0289,
-    .bcdDevice = 0x0114,
+    .idVendor = 0x057E,
+    .idProduct = 0x2009,
+    .bcdDevice = 0x0210,
     .iManufacturer = 1,
     .iProduct = 2,
     .iSerialNumber = 3,
     .bNumConfigurations = 1,
 };
 
-#define XBOX_FUNCTION_LEN 47
+#define SWITCH_PRO_FUNCTION_LEN 32
 #define HID_UTILITY_FUNCTION_LEN 33
 #define HID_MOUSE_FUNCTION_LEN 33
-#define XBOX_CFG_LEN (9 + (DONGLE_MAX_CONTROLLERS * XBOX_FUNCTION_LEN) + \
+#define XBOX_CFG_LEN (9 + (DONGLE_MAX_CONTROLLERS * SWITCH_PRO_FUNCTION_LEN) + \
                      (DONGLE_ENABLE_UTILITY_HID ? HID_UTILITY_FUNCTION_LEN : 0) + \
                      (DONGLE_ENABLE_MOUSE_HID ? HID_MOUSE_FUNCTION_LEN : 0))
 #define USB_NUM_INTERFACES (DONGLE_MAX_CONTROLLERS + (DONGLE_ENABLE_UTILITY_HID ? 1 : 0) + (DONGLE_ENABLE_MOUSE_HID ? 1 : 0))
@@ -217,25 +219,18 @@ static const uint8_t s_cfg_desc[XBOX_CFG_LEN] = {
     0xa0,
     0xfa,
 
-    /* Xbox gamepad 0: interface 0, EP1 IN, EP2 OUT. */
-    0x08, 0x0B, 0x00, 0x01, 0xff, 0x5d, 0x01, 0x00,
-    0x09, 0x04, 0x00, 0x00, 0x02, 0xff, 0x5d, 0x01, 0x00,
-    0x10, 0x21, 0x10, 0x01, 0x01, 0x24, 0x81, 0x14,
-    0x03, 0x00, 0x03, 0x13, 0x02, 0x00, 0x03, 0x00,
-    /* IN: bInterval 1 = 1 ms. A genuine Xbox 360 pad requests 4 ms; polling
-     * four times as often removes up to 3 ms of queueing delay between a BLE
-     * report arriving and the host collecting it. OUT (rumble) stays at 8 ms. */
-    0x07, 0x05, 0x81, 0x03, 0x20, 0x00, 0x01,
-    0x07, 0x05, 0x02, 0x03, 0x20, 0x00, 0x08,
+    /* Switch Pro HID interface 0: interrupt IN/OUT, 64-byte reports. */
+    0x09, 0x04, 0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00,
+    0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0xCB, 0x00,
+    0x07, 0x05, 0x81, 0x03, 0x40, 0x00, 0x08,
+    0x07, 0x05, 0x02, 0x03, 0x40, 0x00, 0x08,
 
 #if DONGLE_MAX_CONTROLLERS >= 2
-    /* Xbox gamepad 1: interface 1, EP4 IN, EP5 OUT. */
-    0x08, 0x0B, 0x01, 0x01, 0xff, 0x5d, 0x01, 0x00,
-    0x09, 0x04, 0x01, 0x00, 0x02, 0xff, 0x5d, 0x01, 0x00,
-    0x10, 0x21, 0x10, 0x01, 0x01, 0x24, 0x84, 0x14,
-    0x03, 0x00, 0x03, 0x13, 0x05, 0x00, 0x03, 0x00,
-    0x07, 0x05, 0x84, 0x03, 0x20, 0x00, 0x01,
-    0x07, 0x05, 0x05, 0x03, 0x20, 0x00, 0x08,
+    /* Switch Pro HID interface 1: independent second controller. */
+    0x09, 0x04, 0x01, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00,
+    0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0xCB, 0x00,
+    0x07, 0x05, 0x84, 0x03, 0x40, 0x00, 0x08,
+    0x07, 0x05, 0x05, 0x03, 0x40, 0x00, 0x08,
 #endif
 
 #if DONGLE_ENABLE_UTILITY_HID
@@ -266,8 +261,8 @@ static const uint8_t s_cfg_desc[XBOX_CFG_LEN] = {
 
 static const char *s_str_desc[] = {
     (char[]){0x09, 0x04},
-    "Microsoft",
-    "Controller",
+    "Nintendo Co., Ltd.",
+    "Pro Controller",
     "000000000001",
 };
 
@@ -374,6 +369,7 @@ void usb_xbox_task(void *arg)
 
 void usb_xbox_init(void)
 {
+    switch_pro_usb_init();
     s_flag_lock = xSemaphoreCreateMutex();
     configASSERT(s_flag_lock != NULL);
     s_last_xfer_done_us = esp_timer_get_time();
