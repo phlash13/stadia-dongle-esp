@@ -20,7 +20,7 @@
 #include "xbox_dev.h"
 
 namespace {
-constexpr size_t kMaxReport = 64;
+constexpr size_t kMaxReport = 63;
 struct TxReport {
     uint8_t instance;
     uint8_t report_id;
@@ -100,6 +100,7 @@ extern "C" void switch_pro_usb_init(void) {
 }
 
 extern "C" void switch_pro_usb_on_attach(void) {
+    if (s_tx_queue) xQueueReset(s_tx_queue);
     for (uint8_t i = 0; i < DONGLE_MAX_CONTROLLERS; ++i) {
         if (auto init = s_controllers[i]->on_attach()) enqueue(i, *init);
     }
@@ -109,9 +110,14 @@ extern "C" void switch_pro_usb_task(void *arg) {
     (void)arg;
     TxReport tx{};
     while (true) {
-        while (s_tx_queue && xQueueReceive(s_tx_queue, &tx, 0) == pdTRUE) {
-            if (tud_ready() && !tud_suspended() && tx.instance < DONGLE_MAX_CONTROLLERS) {
-                xbox_send_report(tx.instance, tx.data, tx.length);
+        if (tud_ready() && !tud_suspended()) {
+            while (s_tx_queue && xQueueReceive(s_tx_queue, &tx, 0) == pdTRUE) {
+                if (tx.instance < DONGLE_MAX_CONTROLLERS) {
+                    uint8_t packet[kMaxReport + 1];
+                    packet[0] = tx.report_id;
+                    std::copy(tx.data, tx.data + tx.length, packet + 1);
+                    xbox_send_report(tx.instance, packet, tx.length + 1);
+                }
             }
         }
 
@@ -122,7 +128,10 @@ extern "C" void switch_pro_usb_task(void *arg) {
             if (s_controllers[i]->is_ready() && tud_ready() && !tud_suspended()) {
                 auto report = s_controllers[i]->get_input_report();
                 if (!report.empty()) {
-                    xbox_send_report(i, report.data(), report.size());
+                    uint8_t packet[kMaxReport + 1];
+                    packet[0] = s_controllers[i]->input_report_id();
+                    std::copy(report.begin(), report.end(), packet + 1);
+                    xbox_send_report(i, packet, report.size() + 1);
                 }
             }
         }

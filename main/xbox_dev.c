@@ -111,7 +111,7 @@ static uint16_t xbox_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc,
     if (!gp) return 0;
 
     uint16_t const drv_len = (uint16_t)(sizeof(tusb_desc_interface_t) +
-                             itf_desc->bNumEndpoints * sizeof(tusb_desc_endpoint_t) + 16);
+                             itf_desc->bNumEndpoints * sizeof(tusb_desc_endpoint_t) + 9);
     TU_VERIFY(max_len >= drv_len, 0);
 
     s_rhport = rhport;
