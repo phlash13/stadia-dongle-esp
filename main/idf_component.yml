@@ -1,4 +1,4 @@
 dependencies:
   espressif/esp_tinyusb: ">=0.14.0"
-
   espp/switch_pro: ">=1.4.3"
+  espp/t-dongle-s3: ">=1.4.2"
