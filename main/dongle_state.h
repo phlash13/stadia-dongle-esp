@@ -6,6 +6,10 @@
 
 #include "dongle_config.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define DONGLE_CONTROLLER_NAME_LEN 32
 #define DONGLE_ADDR_STR_LEN 18
 #define DONGLE_ERROR_LEN 64
@@ -121,3 +125,7 @@ void dongle_state_update_reports(const uint8_t *raw, size_t raw_len,
                                  const stadia_controller_state_t *stadia,
                                  const uint8_t *xbox);
 void dongle_state_controller_set_mouse_mode(uint8_t slot_index, bool active);
+
+#ifdef __cplusplus
+}
+#endif
