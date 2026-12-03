@@ -15,10 +15,21 @@ text = source.read_text()
 old = "err = esp_vfs_fat_register(&conf, &fs);"
 new = "err = esp_vfs_fat_register_cfg(&conf, &fs);"
 
-if new in text:
-    print("espp/sdcard already has the ESP-IDF 6 VFS compatibility fix")
-elif old in text:
-    source.write_text(text.replace(old, new, 1))
+old_count = text.count(old)
+if old_count:
+    if old_count != 1:
+        raise SystemExit(
+            f"Unexpected espp/sdcard source: found {old_count} legacy two-argument calls"
+        )
+    text = text.replace(old, new, 1)
+    source.write_text(text)
     print("Patched espp/sdcard VFS registration for ESP-IDF 6")
+elif new in text:
+    print("espp/sdcard already has the ESP-IDF 6 VFS compatibility fix")
 else:
-    raise SystemExit("Unexpected espp/sdcard source: refusing to apply an unverified patch")
+    raise SystemExit(
+        "Unexpected espp/sdcard source: refusing to apply an unverified patch"
+    )
+
+if old in source.read_text():
+    raise SystemExit("Patch verification failed: legacy two-argument call remains")
