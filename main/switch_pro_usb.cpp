@@ -17,6 +17,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "tusb.h"
+#include "xbox_dev.h"
 
 namespace {
 constexpr size_t kMaxReport = 64;
@@ -110,7 +111,7 @@ extern "C" void switch_pro_usb_task(void *arg) {
     while (true) {
         while (s_tx_queue && xQueueReceive(s_tx_queue, &tx, 0) == pdTRUE) {
             if (tud_ready() && !tud_suspended() && tx.instance < DONGLE_MAX_CONTROLLERS) {
-                tud_hid_n_report(tx.instance, tx.report_id, tx.data, tx.length);
+                xbox_send_report(tx.instance, tx.data, tx.length);
             }
         }
 
@@ -121,8 +122,7 @@ extern "C" void switch_pro_usb_task(void *arg) {
             if (s_controllers[i]->is_ready() && tud_ready() && !tud_suspended()) {
                 auto report = s_controllers[i]->get_input_report();
                 if (!report.empty()) {
-                    tud_hid_n_report(i, s_controllers[i]->input_report_id(),
-                                     report.data(), static_cast<uint16_t>(report.size()));
+                    xbox_send_report(i, report.data(), report.size());
                 }
             }
         }
@@ -130,29 +130,17 @@ extern "C" void switch_pro_usb_task(void *arg) {
     }
 }
 
-extern "C" uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
-    if (instance >= DONGLE_MAX_CONTROLLERS || s_report_descriptors[instance].empty()) return nullptr;
-    return s_report_descriptors[instance].data();
-}
 
-extern "C" void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
-                                       hid_report_type_t report_type,
-                                       uint8_t const *buffer, uint16_t bufsize) {
-    if (instance >= DONGLE_MAX_CONTROLLERS || report_type != HID_REPORT_TYPE_OUTPUT ||
-        !buffer || !s_controllers[instance]) return;
-
-    std::array<uint8_t, kMaxReport + 1> packet{};
-    size_t packet_len = 0;
-    if (report_id == 0) {
-        packet_len = std::min<size_t>(bufsize, kMaxReport + 1);
-        std::copy(buffer, buffer + packet_len, packet.begin());
-    } else {
-        packet[0] = report_id;
-        packet_len = 1 + std::min<size_t>(bufsize, kMaxReport);
-        std::copy(buffer, buffer + packet_len - 1, packet.begin() + 1);
-    }
-    if (auto reply = s_controllers[instance]->on_hid_report(
-            report_id, packet.data(), packet_len)) {
+extern "C" void switch_pro_usb_receive(uint8_t instance, const uint8_t *data, size_t len) {
+    if (instance >= DONGLE_MAX_CONTROLLERS || !data || !len || !s_controllers[instance]) return;
+    if (auto reply = s_controllers[instance]->on_hid_report(data[0], data, len)) {
         enqueue(instance, *reply);
     }
+}
+
+extern "C" const uint8_t *switch_pro_usb_report_descriptor(uint8_t instance, uint16_t *length) {
+    if (length) *length = 0;
+    if (instance >= DONGLE_MAX_CONTROLLERS || s_report_descriptors[instance].empty()) return nullptr;
+    if (length) *length = static_cast<uint16_t>(s_report_descriptors[instance].size());
+    return s_report_descriptors[instance].data();
 }
