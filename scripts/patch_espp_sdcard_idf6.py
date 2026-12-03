@@ -15,6 +15,8 @@ text = source.read_text()
 old = "err = esp_vfs_fat_register(&conf, &fs);"
 new = "err = esp_vfs_fat_register_cfg(&conf, &fs);"
 
+# Check for the broken call first: upstream may already contain the new API
+# in another preprocessor branch, which must not mask this IDF 6 call.
 old_count = text.count(old)
 if old_count:
     if old_count != 1:
