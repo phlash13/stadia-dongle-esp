@@ -20,7 +20,6 @@
 static const char *TAG = "XBOX_DEV";
 
 #define XBOX_EP_SIZE 64
-#define XBOX_INTERFACE_BASE 0
 
 typedef struct {
     uint8_t index;
@@ -76,7 +75,7 @@ static void arm_out(uint8_t rhport, xbox_gamepad_instance_t *gp)
 {
     if (!gp || !gp->open) return;
     if (usbd_edpt_claim(rhport, gp->ep_out)) {
-        if (!usbd_edpt_xfer(rhport, gp->ep_out, gp->out_buf, XBOX_EP_SIZE)) {
+        if (!usbd_edpt_xfer(rhport, gp->ep_out, gp->out_buf, XBOX_EP_SIZE, false)) {
             usbd_edpt_release(rhport, gp->ep_out);
         }
     }
@@ -161,6 +160,7 @@ static bool xbox_control_xfer_cb(uint8_t rhport, uint8_t stage,
     }
     return true;
 }
+
 static bool xbox_xfer_cb(uint8_t rhport, uint8_t ep_addr,
                          xfer_result_t result, uint32_t xferred_bytes)
 {
@@ -236,7 +236,7 @@ int xbox_send_report(uint8_t gamepad_index, const uint8_t *report, size_t len)
 
     memcpy(gp->in_buf, report, len);
     if (usbd_edpt_claim(s_rhport, gp->ep_in)) {
-        bool ok = usbd_edpt_xfer(s_rhport, gp->ep_in, gp->in_buf, len);
+        bool ok = usbd_edpt_xfer(s_rhport, gp->ep_in, gp->in_buf, len, false);
         if (!ok) usbd_edpt_release(s_rhport, gp->ep_in);
         return ok ? 1 : 0;
     }
