@@ -72,7 +72,7 @@ static bool hid_extra_send_report(uint8_t report_id, const void *report, uint16_
     s_report_buf[0] = report_id;
     memcpy(&s_report_buf[1], report, len);
     if (!usbd_edpt_claim(s_rhport, s_ep_in)) return false;
-    bool ok = usbd_edpt_xfer(s_rhport, s_ep_in, s_report_buf, len + 1);
+    bool ok = usbd_edpt_xfer(s_rhport, s_ep_in, s_report_buf, len + 1, false);
     if (!ok) usbd_edpt_release(s_rhport, s_ep_in);
     return ok;
 }
