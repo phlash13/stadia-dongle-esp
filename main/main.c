@@ -26,6 +26,7 @@
 #include "config_store.h"
 #include "controller_manager.h"
 #include "dongle_state.h"
+#include "display_status.h"
 #include "hid_extra.h"
 #include "hid_mouse.h"
 #include "mouse_mode.h"
@@ -98,6 +99,7 @@ void app_main(void)
 
     config_store_init();
     status_led_init();
+    display_status_init();
 
     // Create inter-task queues
     bridge_init();
