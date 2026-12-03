@@ -46,6 +46,7 @@ jobs:
           esp_idf_version: v6.0
           target: esp32s3
           command: >-
+            python scripts/patch_espp_sdcard_idf6.py &&
             idf.py build &&
             python -m esptool --chip esp32s3 merge_bin
             --output build/firmware-merged.bin
