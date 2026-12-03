@@ -14,9 +14,9 @@
 
 static const char *TAG = "DISPLAY";
 
-static void style_label(lv_obj_t *label, lv_coord_t y)
+static void style_label(lv_obj_t *label, lv_coord_t y, lv_coord_t width)
 {
-    lv_obj_set_width(label, 154);
+    lv_obj_set_width(label, width);
     lv_obj_align(label, LV_ALIGN_TOP_LEFT, 3, y);
     lv_obj_set_style_text_color(label, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
 }
@@ -26,19 +26,21 @@ static void format_controller(char *out, size_t out_size, unsigned index,
 {
     const char *name = controller->controller_name[0]
                            ? controller->controller_name
-                           : "Stadia";
+                           : "Stad";
 
+    // The T-Dongle-S3 panel is portrait (80 x 160); keep each status line
+    // short enough to remain readable without clipping at the right edge.
     if (!controller->used && !controller->bonded) {
         snprintf(out, out_size, "%u: -- waiting --", index + 1);
     } else if (!controller->connected) {
-        snprintf(out, out_size, "%u: %-10.10s OFF", index + 1, name);
+        snprintf(out, out_size, "%u: %-4.4s OFF", index + 1, name);
     } else if (!controller->ready) {
-        snprintf(out, out_size, "%u: %-10.10s LINK", index + 1, name);
+        snprintf(out, out_size, "%u: %-4.4s LINK", index + 1, name);
     } else if (controller->battery_percent >= 0) {
-        snprintf(out, out_size, "%u: %-10.10s %d%%", index + 1, name,
+        snprintf(out, out_size, "%u: %-4.4s %d%%", index + 1, name,
                  controller->battery_percent);
     } else {
-        snprintf(out, out_size, "%u: %-10.10s READY", index + 1, name);
+        snprintf(out, out_size, "%u: %-4.4s READY", index + 1, name);
     }
 }
 
@@ -48,8 +50,8 @@ static void display_task(void *arg)
     espp::TDongleS3 &board = espp::TDongleS3::get();
     board.set_log_level(espp::Logger::Verbosity::ERROR);
 
-    // Reuse the board-support package from esp-usb-ble-hid. It owns the
-    // T-Dongle-S3 LCD controller, SPI bus, backlight and LVGL display buffers.
+    // Use the board-support package for the ST7789, SPI bus, backlight,
+    // rotation and LVGL flush handling.
     if (!board.initialize_lcd()) {
         ESP_LOGE(TAG, "T-Dongle-S3 LCD initialization failed; continuing headless");
         vTaskDelete(NULL);
@@ -65,25 +67,30 @@ static void display_task(void *arg)
     }
     board.brightness(70.0f);
 
+    const lv_coord_t screen_width =
+        static_cast<lv_coord_t>(board.rotated_display_width());
+    const lv_coord_t label_width = screen_width - 6;
+
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, "STADIA  >  SWITCH PRO");
-    style_label(title, 2);
+    lv_label_set_text(title, "SWITCH PRO");
+    style_label(title, 3, label_width);
 
     lv_obj_t *controller1 = lv_label_create(screen);
-    style_label(controller1, 21);
+    style_label(controller1, 31, label_width);
 
     lv_obj_t *controller2 = lv_label_create(screen);
-    style_label(controller2, 40);
+    style_label(controller2, 59, label_width);
 
     lv_obj_t *footer = lv_label_create(screen);
-    style_label(footer, 60);
+    style_label(footer, 128, label_width);
 
-    ESP_LOGI(TAG, "T-Dongle-S3 160x80 status display initialized");
+    ESP_LOGI(TAG, "T-Dongle-S3 %zux%zu status display initialized",
+             board.rotated_display_width(), board.rotated_display_height());
 
     TickType_t last_refresh = 0;
     while (true) {
@@ -100,12 +107,11 @@ static void display_task(void *arg)
             format_controller(line2, sizeof(line2), 1, &status.controllers[1]);
 
             if (status.last_error[0]) {
-                snprintf(line3, sizeof(line3), "ERROR: %.24s", status.last_error);
+                snprintf(line3, sizeof(line3), "ERR %.8s", status.last_error);
             } else if (status.pairing_mode) {
-                snprintf(line3, sizeof(line3), "USB %s  /  PAIRING",
-                         status.usb_configured ? "OK" : "WAIT");
+                snprintf(line3, sizeof(line3), "PAIRING");
             } else {
-                snprintf(line3, sizeof(line3), "USB %s  /  BLE %d/2",
+                snprintf(line3, sizeof(line3), "USB %s BLE %d/2",
                          status.usb_configured ? "OK" : "WAIT",
                          status.connected_count);
             }
